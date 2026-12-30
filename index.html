@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RailPulse AI — Predictive Train Intelligence &amp; 3D Live View</title>
+  <meta name="description" content="Next-generation AI agent that predicts when your train actually arrives, sends smart custom commuter alerts, solves connected train booking bottlenecks, and renders a live interactive 3D view with Three.js." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d121a'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%23f59e0b'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <!-- Fixed 3D WebGL Background Stage -->
+  <div class="stage-wrap" aria-hidden="false">
+    <canvas id="rail-canvas"></canvas>
+    <div class="hero-vignette"></div>
+  </div>
+
+  <!-- Minimal Architectural Top Bar -->
+  <header class="topbar" id="topbar">
+    <a href="#hero" class="brand" id="brand-link">
+      <span class="brand-mark">
+        <span class="brand-dot"></span>
+      </span>
+      <span class="brand-name">RailPulse</span>
+      <span class="brand-tag">AI · 3D</span>
+    </a>
+
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#predict">Predict</a>
+      <a href="#alerts">Alerts</a>
+      <a href="#connections">Connections</a>
+      <a href="#architecture">3D Engine</a>
+    </nav>
+
+    <div class="topbar-actions">
+      <button class="btn-ghost" id="btn-toggle-arcs" type="button" aria-pressed="true">
+        Network Arcs
+      </button>
+      <a href="#waitlist" class="btn-primary" id="btn-early-access">Get Early Access</a>
+    </div>
+  </header>
+
+  <main class="page">
+    <!-- SECTION 1: 3D INTERACTIVE HERO -->
+    <section class="hero" id="hero">
+      <div class="hero-inner">
+        <div class="hero-copy">
+          <p class="eyebrow">Beyond "Where is my train?" → <span>When</span> it arrives.</p>
+          <h1>Predictive train intelligence, rendered live in 3D.</h1>
+          <p class="hero-lead">
+            An AI agent built for frequent Indian rail commuters. It forecasts real arrival times from historical corridor data, guards tight connections, sends custom wake-up alerts, and visualizes your train live on a Three.js corridor.
+          </p>
+
+          <div class="hero-ctas">
+            <button class="btn-primary btn-lg" id="btn-focus-train" type="button">
+              Inspect 3D Live Train
+            </button>
+            <a href="#predict" class="btn-outline btn-lg" id="btn-see-intelligence">
+              See Predictive Skill
+            </a>
+          </div>
+        </div>
+
+        <!-- Compact Floating Live Telemetry Strip -->
+        <aside class="telemetry-card" id="telemetry-card" aria-label="Live Train Telemetry">
+          <div class="telemetry-head">
+            <div class="train-head-left">
+              <span class="mono-label">LIVE CONSIST · <button type="button" class="source-link" id="btn-toggle-proxy" title="Configure live API proxy"><span id="data-source-badge">STATIC SIM</span></button></span>
+              <select id="train-select" class="train-select" aria-label="Select train corridor">
+                <option value="12952">12952 · Rajdhani Exp</option>
+                <option value="22436">22436 · Vande Bharat</option>
+                <option value="12627">12627 · Karnataka Exp</option>
+              </select>
+            </div>
+            <span class="status-chip" id="signal-chip">
+              <span class="status-dot"></span>
+              <span id="signal-text">CLEAR</span>
+            </span>
+          </div>
+
+          <div class="proxy-config" id="proxy-config" hidden>
+            <input type="url" id="proxy-url-input" placeholder="https://your-proxy/api/live-train" aria-label="Live API proxy URL" />
+            <button type="button" class="seg-btn active" id="btn-save-proxy">Connect</button>
+          </div>
+
+          <div class="telemetry-grid">
+            <div class="tel-metric">
+              <span class="mono-label">SPEED</span>
+              <span class="tel-value" id="tel-speed">130 <small>km/h</small></span>
+            </div>
+            <div class="tel-metric">
+              <span class="mono-label">AI ETA</span>
+              <span class="tel-value accent" id="tel-eta">04:12 <small>+7m</small></span>
+            </div>
+            <div class="tel-metric">
+              <span class="mono-label">CONFIDENCE</span>
+              <span class="tel-value" id="tel-conf">94%</span>
+            </div>
+            <div class="tel-metric">
+              <span class="mono-label">NEXT HALT</span>
+              <span class="tel-value" id="tel-halt">KOTA <small>PF 2</small></span>
+            </div>
+          </div>
+
+          <div class="telemetry-controls">
+            <div class="control-row">
+              <span class="mono-label">CAMERA</span>
+              <div class="seg-group" role="group" aria-label="Camera presets">
+                <button class="seg-btn active" data-cam="cinematic" type="button">Hero</button>
+                <button class="seg-btn" data-cam="trackside" type="button">Rail</button>
+                <button class="seg-btn" data-cam="aerial" type="button">Aerial</button>
+                <button class="seg-btn" data-cam="cab" type="button">Cab</button>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <span class="mono-label">LIGHTING</span>
+              <div class="seg-group" role="group" aria-label="Lighting mode">
+                <button class="seg-btn active" data-mood="dusk" type="button">Dusk</button>
+                <button class="seg-btn" data-mood="night" type="button">Night</button>
+                <button class="seg-btn" data-mood="golden" type="button">Golden</button>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <span class="mono-label">WEATHER</span>
+              <div class="seg-group" role="group" aria-label="Weather mode">
+                <button class="seg-btn active" data-weather="clear" type="button">Clear</button>
+                <button class="seg-btn" data-weather="fog" type="button">Fog</button>
+                <button class="seg-btn" data-weather="rain" type="button">Rain</button>
+              </div>
+            </div>
+
+            <div class="control-row">
+              <span class="mono-label">THROTTLE</span>
+              <div class="speed-slider-wrap">
+                <input type="range" id="speed-slider" min="0" max="200" value="130" aria-label="Train speed" />
+                <span class="mono-small" id="speed-readout">130 km/h</span>
+              </div>
+            </div>
+
+            <div class="control-row crossing-row">
+              <span class="mono-small" id="crossing-readout">Oncoming: Shatabdi · --s</span>
+              <button type="button" class="mini-toggle" id="btn-autostop" aria-pressed="false">Auto-Stop</button>
+            </div>
+          </div>
+
+          <p class="orbit-hint">Drag canvas to orbit · Scroll to zoom</p>
+        </aside>
+      </div>
+
+      <div class="scroll-cue">
+        <span>Scroll to explore the AI agent</span>
+        <span class="scroll-line"></span>
+      </div>
+    </section>
+
+    <!-- SECTION 2: PREDICTIVE SKILL -->
+    <section class="content-section" id="predict">
+      <div class="section-shell">
+        <div class="section-header">
+          <span class="mono-label accent-text">01 · PREDICTIVE SKILL</span>
+          <h2>Official ETA tells you where it was.<br />RailPulse tells you <em>when</em> it actually reaches.</h2>
+          <p>
+            By fusing live running status with 3 years of historical delays, winter fog belts, crossing priority, and section congestion, the agent forecasts real arrival windows hours before a delay shows up officially.
+          </p>
+        </div>
+
+        <div class="predict-panel">
+          <div class="predict-toolbar">
+            <div class="route-pill">
+              <span class="mono-strong" id="predict-from">NDLS</span>
+              <span class="route-arrow">→</span>
+              <span class="mono-strong" id="predict-to">BCT</span>
+              <span class="route-sub" id="predict-route-label">12952 · Mumbai Rajdhani</span>
+            </div>
+            <div class="scenario-tabs" role="tablist" aria-label="Corridor conditions">
+              <button class="tab-btn active" data-scenario="clear" type="button">Clear Night</button>
+              <button class="tab-btn" data-scenario="fog" type="button">Dec Fog Belt</button>
+              <button class="tab-btn" data-scenario="congestion" type="button">Single-Line Crossing</button>
+            </div>
+          </div>
+
+          <div class="timeline-grid" id="timeline-grid">
+            <!-- Populated interactively via JS -->
+          </div>
+
+          <div class="insight-strip" id="predict-insight">
+            <!-- Dynamic insight populated via JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: CUSTOM COMMUTER ALERTS -->
+    <section class="content-section" id="alerts">
+      <div class="section-shell two-col">
+        <div class="section-header compact">
+          <span class="mono-label accent-text">02 · CUSTOM NOTIFICATIONS</span>
+          <h2>Built for people who actually live on trains.</h2>
+          <p>
+            Stop waking up every 20 minutes to refresh the app. Configure natural-language rules once—RailPulse watches signals, platform updates, and rolling delays so you only get pinged when it matters.
+          </p>
+
+          <div class="rule-toggles" id="rule-toggles">
+            <label class="rule-item">
+              <input type="checkbox" checked data-rule="wake" />
+              <span class="rule-copy">
+                <strong>Smart wake-up call</strong>
+                <small>Ring 40 mins before actual ETA at Kota Jn (not scheduled time).</small>
+              </span>
+            </label>
+            <label class="rule-item">
+              <input type="checkbox" checked data-rule="platform" />
+              <span class="rule-copy">
+                <strong>Platform &amp; coach position shift</strong>
+                <small>Instant alert if PF changes or B4 reverses behind the engine.</small>
+              </span>
+            </label>
+            <label class="rule-item">
+              <input type="checkbox" checked data-rule="connection" />
+              <span class="rule-copy">
+                <strong>Connection-risk warning</strong>
+                <small>Ping early if inbound delay shrinks transfer buffer below 25 mins.</small>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="alerts-preview" id="alerts-preview" aria-live="polite">
+          <div class="preview-header">
+            <span class="mono-label">SIMULATED AGENT FEED</span>
+            <button type="button" class="mini-toggle" id="btn-test-chime">Test Chime</button>
+          </div>
+          <div class="notif-stack" id="notif-stack">
+            <!-- Populated by JS based on toggles -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: CONNECTED TRAIN BOOKING BOTTLENECK SOLVER -->
+    <section class="content-section" id="connections">
+      <div class="section-shell">
+        <div class="section-header">
+          <span class="mono-label accent-text">03 · CONNECTED BOOKING SOLVER</span>
+          <h2>Never miss a connecting train because of a 40-minute gamble.</h2>
+          <p>
+            Booking two separate trains? RailPulse replays past 90-day delay distributions on both legs, spots risky interchange bottlenecks, and recommends safer junction swaps with proven transfer buffers.
+          </p>
+        </div>
+
+        <div class="solver-panel">
+          <div class="solver-legs">
+            <div class="leg-card">
+              <span class="mono-label">LEG 1 · INBOUND</span>
+              <div class="leg-head">
+                <strong>12627 · Karnataka Exp</strong>
+                <span class="mono-small">→ NDLS</span>
+              </div>
+              <p class="leg-meta">Scheduled arrival <strong>09:00</strong> · 90-day p85 delay <strong class="warn-text">+44 min</strong></p>
+              <div class="dist-bar">
+                <div class="dist-fill warn" id="leg1-fill" style="width: 72%"></div>
+              </div>
+              <span class="mono-small">Often delayed near Agra Cantt–Mathura block</span>
+            </div>
+
+            <div class="buffer-node" id="buffer-node">
+              <span class="mono-label">BUFFER</span>
+              <div class="buffer-val" id="buffer-val">18m</div>
+              <span class="buffer-status risk" id="buffer-status">HIGH RISK</span>
+            </div>
+
+            <div class="leg-card">
+              <span class="mono-label">LEG 2 · OUTBOUND</span>
+              <div class="leg-head">
+                <strong id="leg2-name">12011 · Kalka Shatabdi</strong>
+                <span class="mono-small" id="leg2-route">NDLS → CDG</span>
+              </div>
+              <p class="leg-meta" id="leg2-meta">Scheduled departure <strong>09:40</strong> · Boarding cutoff <strong>09:32</strong></p>
+              <div class="dist-bar">
+                <div class="dist-fill ok" id="leg2-fill" style="width: 28%"></div>
+              </div>
+              <span class="mono-small" id="leg2-note">73% chance of missed connection during peak season</span>
+            </div>
+          </div>
+
+          <div class="solver-action">
+            <div>
+              <span class="mono-label accent-text">AI RECOMMENDATION</span>
+              <p id="solver-summary">
+                Switching Leg 2 to <strong>12045 · Chandigarh Shatabdi (11:15)</strong> raises your safe transfer probability from <strong>27% → 96%</strong> using historical delay overlap data.
+              </p>
+            </div>
+            <button class="btn-primary" id="btn-apply-swap" type="button">Apply Safer Connection</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: 3D ENGINE & ARCHITECTURE -->
+    <section class="content-section" id="architecture">
+      <div class="section-shell">
+        <div class="section-header compact">
+          <span class="mono-label accent-text">04 · THREE.JS ARCHITECTURE</span>
+          <h2>One living 3D corridor, zero clutter.</h2>
+          <p>
+            The landing page itself is powered by a custom Three.js WebGL scene running directly in the browser—built with instanced concrete sleepers, catenary gantries, articulated coaches, dynamic block signals, and smooth spline kinematics.
+          </p>
+        </div>
+
+        <div class="arch-row">
+          <div class="arch-item">
+            <span class="mono-label">RENDERER</span>
+            <h3>Three.js + ACES Filmic</h3>
+            <p>Custom GLSL dusk/night/golden sky dome shader, exponential horizon fog, soft PCF shadows, and damped OrbitControls.</p>
+          </div>
+          <div class="arch-item">
+            <span class="mono-label">CORRIDOR</span>
+            <h3>Spline Viaduct &amp; Instancing</h3>
+            <p>Closed Catmull-Rom curve generating extruded rails, elevated piers, instanced sleepers, and overhead electric catenary wires.</p>
+          </div>
+          <div class="arch-item">
+            <span class="mono-label">AI LAYER</span>
+            <h3>Predictive ETA + Alert Engine</h3>
+            <p>Historical delay distribution replay, fog/crossing risk weights, custom wake-up triggers, and multi-leg transfer scoring.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WAITLIST / CTA -->
+    <section class="content-section waitlist-section" id="waitlist">
+      <div class="section-shell waitlist-box">
+        <div>
+          <span class="mono-label accent-text">PROTOTYPE CONCEPT</span>
+          <h2>Ready to build RailPulse AI?</h2>
+          <p>Explore the 3D view above, try every camera angle, and drop your email for the beta waitlist mockup.</p>
+        </div>
+        <form class="waitlist-form" id="waitlist-form">
+          <input type="email" id="waitlist-email" placeholder="you@domain.com" required aria-label="Email address" />
+          <button type="submit" class="btn-primary">Join Beta</button>
+        </form>
+        <p class="form-feedback" id="form-feedback" role="status"></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span class="brand-name">RailPulse AI</span>
+      <span class="mono-small">3D Interactive Concept · Built with Three.js, HTML, CSS &amp; JavaScript</span>
+    </div>
+  </footer>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
