@@ -1,7 +1,7 @@
 import { initRailScene } from './scene.js';
 import { createRailDataAdapter } from './data/liveAdapter.js';
 
-const adapter = createRailDataAdapter(import.meta.env.VITE_RAIL_PROXY_URL || '');
+const adapter = createRailDataAdapter(import.meta?.env?.VITE_RAIL_PROXY_URL || '');
 let activeTrain = '12952';
 let activeScenario = 'clear';
 let liveSnapshot = adapter.getStaticStatus(activeTrain);
