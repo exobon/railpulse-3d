@@ -146,6 +146,24 @@ html, body {
   white-space: nowrap;
 }
 
+.speed-chip {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.speed-chip:hover {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
 .ist-pill {
   font-family: var(--font-mono);
   font-size: 0.74rem;

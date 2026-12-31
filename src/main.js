@@ -15,16 +15,18 @@ const pillSpeed = document.getElementById('pill-speed');
 const pillPct = document.getElementById('pill-pct');
 const pillClose = document.getElementById('pill-close');
 
+const speedModeBtn = document.getElementById('btn-speed-mode');
 let currentSelected = null;
+let speedMode = 25;
 
-function updatePill(trainNo, totalSeconds) {
+function updatePill(trainNo, exactSeconds, simElapsedSec) {
   if (!trainNo) {
     trainPill.hidden = true;
     return;
   }
   const train = DELHI_TRAINS.find((t) => t.number === trainNo);
   if (!train) return;
-  const st = getTrainLiveState(train, totalSeconds);
+  const st = getTrainLiveState(train, exactSeconds, speedMode, simElapsedSec);
   trainPill.hidden = false;
   pillTitle.textContent = `${train.number} · ${train.name}`;
   pillRoute.textContent = train.route;
@@ -38,13 +40,19 @@ const map = initCityRailMap(canvas, {
     currentSelected = trainNo;
     searchDropdown.hidden = true;
   },
-  onTick(ist, selectedNo) {
+  onTick(ist, selectedNo, mult, simElapsedSec) {
     istClock.textContent = ist.text;
     if (selectedNo) {
       currentSelected = selectedNo;
-      updatePill(selectedNo, ist.totalSeconds);
+      updatePill(selectedNo, ist.exactSeconds, simElapsedSec);
     }
   },
+});
+
+speedModeBtn.addEventListener('click', () => {
+  speedMode = speedMode === 25 ? 1 : 25;
+  speedModeBtn.textContent = speedMode === 25 ? '25× LIVE' : '1× REAL';
+  map.setSpeedMultiplier(speedMode);
 });
 
 function populateCities(stateKey) {

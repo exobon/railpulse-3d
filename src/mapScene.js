@@ -189,11 +189,18 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
     const badge = createLabelSprite(train.number, `#${train.color.toString(16).padStart(6, '0')}`, 0.76);
     badge.position.set(0, 2.45, -1.2);
 
-    group.add(lead, cab, coach1, coach2, noseGlow, badge);
+    const pulseRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.1, 1.55, 24),
+      new THREE.MeshBasicMaterial({ color: train.color, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+    );
+    pulseRing.rotation.x = -Math.PI * 0.5;
+    pulseRing.position.set(0, 0.16, -1.2);
+
+    group.add(lead, cab, coach1, coach2, noseGlow, badge, pulseRing);
     scene.add(group);
 
     pickTargets.push(lead, coach1, coach2);
-    trainActors.push({ train, curve, group, badge });
+    trainActors.push({ train, curve, group, badge, pulseRing });
   });
 
   // Raycaster for clicking any 3D train
@@ -219,6 +226,8 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
 
   let selectedTrainNo = null;
   let followMode = false;
+  let speedMultiplier = 25;
+  const startPerfMs = performance.now();
   const desiredCam = new THREE.Vector3();
   const desiredTarget = new THREE.Vector3();
 
@@ -252,9 +261,10 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
   function animate(nowMs) {
     requestAnimationFrame(animate);
     const ist = getISTTime();
+    const simElapsedSec = (nowMs - startPerfMs) / 1000;
 
-    trainActors.forEach((actor) => {
-      const state = getTrainLiveState(actor.train, ist.totalSeconds);
+    trainActors.forEach((actor, idx) => {
+      const state = getTrainLiveState(actor.train, ist.exactSeconds, speedMultiplier, simElapsedSec);
       actor.curve.getPointAt(state.t, tmpPos);
       actor.curve.getTangentAt(state.t, tmpTan);
       actor.group.position.copy(tmpPos);
@@ -262,8 +272,10 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
       actor.group.lookAt(tmpLook);
 
       const isSel = actor.train.number === selectedTrainNo;
-      actor.badge.scale.setScalar(1);
       actor.badge.scale.set(isSel ? 5.1 : 3.9, isSel ? 1.6 : 1.22, 1);
+
+      const pulse = 1 + 0.35 * Math.sin(simElapsedSec * 3.5 + idx);
+      actor.pulseRing.scale.set(pulse, pulse, 1);
     });
 
     if (followMode && selectedTrainNo) {
@@ -281,9 +293,9 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
     controls.update();
     renderer.render(scene, camera);
 
-    if (onTick && nowMs - lastTick > 450) {
+    if (onTick && nowMs - lastTick > 250) {
       lastTick = nowMs;
-      onTick(ist, selectedTrainNo);
+      onTick(ist, selectedTrainNo, speedMultiplier, simElapsedSec);
     }
   }
 
@@ -298,6 +310,9 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
   return {
     focusTrain,
     resetOverview,
+    setSpeedMultiplier(val) {
+      speedMultiplier = Number(val) || 1;
+    },
     setVisibleTrains(numbersSet) {
       trainActors.forEach((a) => {
         a.group.visible = numbersSet.has(a.train.number);

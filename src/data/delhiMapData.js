@@ -132,7 +132,12 @@ export function getISTTime() {
     second: '2-digit',
   });
   const [h, m, s] = text.split(':').map(Number);
-  return { text: `${text} IST`, totalSeconds: h * 3600 + m * 60 + s };
+  const ms = now.getMilliseconds() / 1000;
+  return {
+    text: `${text} IST`,
+    totalSeconds: h * 3600 + m * 60 + s,
+    exactSeconds: h * 3600 + m * 60 + s + ms,
+  };
 }
 
 /**
@@ -149,11 +154,12 @@ export function projectGeo(lat, lng, center, scale) {
  * Computes deterministic real-time IST progress [0..1] along a Delhi corridor
  * so trains move continuously and smoothly on the 3D map.
  */
-export function getTrainLiveState(train, istSeconds) {
+export function getTrainLiveState(train, istSeconds, speedMultiplier = 1, simElapsedSec = 0) {
   const [dh, dm] = train.depIST.split(':').map(Number);
   const depSec = dh * 3600 + dm * 60;
   const cycleSec = train.durMin * 60;
-  const elapsed = ((istSeconds - depSec) % cycleSec + cycleSec) % cycleSec;
+  const effectiveSec = istSeconds + simElapsedSec * Math.max(0, speedMultiplier - 1);
+  const elapsed = ((effectiveSec - depSec) % cycleSec + cycleSec) % cycleSec;
   const t = elapsed / cycleSec;
 
   const segCount = train.path.length - 1;
