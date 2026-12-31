@@ -1,9 +1,11 @@
 import { initRailScene } from './scene.js';
 import { createRailDataAdapter } from './data/liveAdapter.js';
+import { INDIA_OUTLINE, INDIA_STATIONS } from './data/indianCorridors.js';
 
 const adapter = createRailDataAdapter(import.meta?.env?.VITE_RAIL_PROXY_URL || '');
 let activeTrain = '12952';
 let activeScenario = 'clear';
+let searchQuery = '';
 let liveSnapshot = adapter.getStaticStatus(activeTrain);
 
 const canvas = document.getElementById('rail-canvas');
@@ -23,6 +25,11 @@ const btnSaveProxy = document.getElementById('btn-save-proxy');
 const btnAutoStop = document.getElementById('btn-autostop');
 const speedSlider = document.getElementById('speed-slider');
 const speedReadout = document.getElementById('speed-readout');
+const istClockEl = document.getElementById('ist-clock');
+const indiaMapSvg = document.getElementById('india-map-svg');
+const mapSelectedBar = document.getElementById('map-selected-bar');
+const trainSearch = document.getElementById('train-search');
+const trackerList = document.getElementById('tracker-list');
 
 let lastBoardingState = false;
 
@@ -55,8 +62,8 @@ function syncStationBoard(statusText, statusColor = '#10b981') {
   const corridor = adapter.getCorridor(activeTrain);
   rail.updateBoard({
     title: `${corridor.number}  ${corridor.from} → ${corridor.to}`,
-    subtitle: `AI ETA ${liveSnapshot.eta}  ·  ${liveSnapshot.platform}  ·  ${liveSnapshot.speed} KM/H`,
-    status: statusText || `ON TRACK  ${liveSnapshot.confidence}% CONF`,
+    subtitle: `ETA ${liveSnapshot.eta}  ·  ${liveSnapshot.platform}  ·  ${liveSnapshot.speed} KM/H`,
+    status: statusText || `IST LIVE  ${liveSnapshot.progressPct}%`,
     statusColor,
   });
 }
@@ -68,10 +75,156 @@ function setWeatherUI(mode) {
   rail.setWeather(mode);
 }
 
+// --- Lat/Lng → SVG projection for India corridor map ---
+function project(lat, lng) {
+  const minLng = 67.2;
+  const maxLng = 97.6;
+  const minLat = 7.4;
+  const maxLat = 35.8;
+  const x = ((lng - minLng) / (maxLng - minLng)) * 380 + 20;
+  const y = ((maxLat - lat) / (maxLat - minLat)) * 420 + 20;
+  return [x.toFixed(1), y.toFixed(1)];
+}
+
+function renderIndiaMapAndList() {
+  const { istText, trains } = adapter.getAllLivePositions();
+  if (istClockEl) istClockEl.textContent = istText;
+
+  // Outline path
+  const outlinePoints = INDIA_OUTLINE.map(([lat, lng]) => project(lat, lng).join(',')).join(' ');
+
+  // Route polylines
+  const routeLines = trains
+    .map(({ corridor }) => {
+      const isSelected = corridor.number === activeTrain;
+      const pts = corridor.stops
+        .map((s) => {
+          const st = INDIA_STATIONS[s.code];
+          return st ? project(st.lat, st.lng).join(',') : null;
+        })
+        .filter(Boolean)
+        .join(' ');
+      return `<polyline points="${pts}" fill="none" stroke="${
+        isSelected ? '#f59e0b' : 'rgba(244,241,234,0.16)'
+      }" stroke-width="${isSelected ? 2.8 : 1.1}" stroke-linecap="round" stroke-linejoin="round" />`;
+    })
+    .join('');
+
+  // Major station hub markers for active train + key hubs
+  const activeCorridor = adapter.getCorridor(activeTrain);
+  const activeStopSet = new Set(activeCorridor.stops.map((s) => s.code));
+  const hubCodes = new Set(['NDLS', 'BCT', 'HWH', 'MAS', 'SBC', 'SC', 'ADI', 'PNBE', ...activeStopSet]);
+  const stationMarkers = Array.from(hubCodes)
+    .map((code) => {
+      const st = INDIA_STATIONS[code];
+      if (!st) return '';
+      const [x, y] = project(st.lat, st.lng);
+      const isAct = activeStopSet.has(code);
+      return `
+        <g>
+          <circle cx="${x}" cy="${y}" r="${isAct ? 3.5 : 2.1}" fill="${isAct ? '#f4f1ea' : 'rgba(244,241,234,0.4)'}" />
+          <text x="${Number(x) + 5}" y="${Number(y) + 3}" fill="${
+            isAct ? '#f4f1ea' : 'rgba(244,241,234,0.48)'
+          }" font-size="${isAct ? 9.5 : 8}" font-family="JetBrains Mono, monospace">${code}</text>
+        </g>`;
+    })
+    .join('');
+
+  // Live train dots
+  const trainDots = trains
+    .map(({ corridor, pos }) => {
+      const [x, y] = project(pos.lat, pos.lng);
+      const isSel = corridor.number === activeTrain;
+      return `
+        <g class="map-train-dot" data-select-train="${corridor.number}">
+          ${
+            isSel
+              ? `<circle cx="${x}" cy="${y}" r="11" fill="rgba(245,158,11,0.25)" />`
+              : ''
+          }
+          <circle cx="${x}" cy="${y}" r="${isSel ? 5.8 : 4.1}" fill="${isSel ? '#f59e0b' : '#10b981'}" stroke="#080b10" stroke-width="1.5" />
+          <title>${corridor.number} ${corridor.name} — ${pos.sectionLabel} (${pos.progressPct}%)</title>
+        </g>`;
+    })
+    .join('');
+
+  if (indiaMapSvg) {
+    indiaMapSvg.innerHTML = `
+      <polygon points="${outlinePoints}" fill="rgba(22,30,43,0.72)" stroke="rgba(244,241,234,0.22)" stroke-width="1.2" />
+      ${routeLines}
+      ${stationMarkers}
+      ${trainDots}
+    `;
+    indiaMapSvg.querySelectorAll('[data-select-train]').forEach((el) => {
+      el.addEventListener('click', () => {
+        trainSelect.value = el.dataset.selectTrain;
+        refreshTrainData(el.dataset.selectTrain);
+      });
+    });
+  }
+
+  // Selected train bar under the map
+  const activeEntry = trains.find((t) => t.corridor.number === activeTrain) || trains[0];
+  if (mapSelectedBar && activeEntry) {
+    const { corridor, pos } = activeEntry;
+    mapSelectedBar.innerHTML = `
+      <div><span class="map-stat-label">SECTION</span><span class="map-stat-val">${pos.sectionLabel}</span></div>
+      <div><span class="map-stat-label">PROGRESS</span><span class="map-stat-val">${pos.kmCovered}/${corridor.totalKm} km (${pos.progressPct}%)</span></div>
+      <div><span class="map-stat-label">NEXT HALT</span><span class="map-stat-val">${pos.nextHalt} · ${pos.nextEta}</span></div>
+      <div><span class="map-stat-label">EST. GPS</span><span class="map-stat-val">${pos.lat.toFixed(2)}, ${pos.lng.toFixed(2)}</span></div>
+    `;
+  }
+
+  // Searchable live train list
+  if (trackerList) {
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = trains.filter(({ corridor, pos }) => {
+      if (!q) return true;
+      return (
+        corridor.number.includes(q) ||
+        corridor.name.toLowerCase().includes(q) ||
+        corridor.from.toLowerCase().includes(q) ||
+        corridor.to.toLowerCase().includes(q) ||
+        corridor.stops.some((s) => s.code.toLowerCase().includes(q) || (INDIA_STATIONS[s.code]?.name || '').toLowerCase().includes(q)) ||
+        pos.sectionLabel.toLowerCase().includes(q)
+      );
+    });
+
+    trackerList.innerHTML =
+      filtered.length === 0
+        ? `<p class="mono-small" style="padding:1rem;text-align:center;">No matching train found. Try 12952, Vande, HWH, or MAS.</p>`
+        : filtered
+            .map(
+              ({ corridor, pos }) => `
+            <button type="button" class="train-row ${corridor.number === activeTrain ? 'active' : ''}" data-list-train="${corridor.number}">
+              <div class="train-row-top">
+                <span class="train-row-name">${corridor.number} · ${corridor.name}</span>
+                <span class="mono-small accent-text">${pos.progressPct}%</span>
+              </div>
+              <div class="train-row-sub">
+                <span>${pos.sectionLabel} · ${pos.speedKmh} km/h</span>
+                <span>Next: ${pos.nextHalt} ${pos.nextEta}</span>
+              </div>
+              <div class="progress-track">
+                <div class="progress-fill" style="width:${pos.progressPct}%"></div>
+              </div>
+            </button>`
+            )
+            .join('');
+
+    trackerList.querySelectorAll('[data-list-train]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        trainSelect.value = btn.dataset.listTrain;
+        refreshTrainData(btn.dataset.listTrain);
+      });
+    });
+  }
+}
+
 async function refreshTrainData(trainNo) {
   activeTrain = trainNo;
   const corridor = adapter.getCorridor(trainNo);
-  dataSourceBadge.textContent = adapter.getProxyUrl() ? 'SYNCING...' : 'STATIC SIM';
+  dataSourceBadge.textContent = adapter.getProxyUrl() ? 'SYNCING...' : 'PUBLIC IST LIVE';
   liveSnapshot = await adapter.fetchLiveStatus(trainNo);
 
   dataSourceBadge.textContent = liveSnapshot.cached ? `${liveSnapshot.source} · CACHED` : liveSnapshot.source;
@@ -84,10 +237,16 @@ async function refreshTrainData(trainNo) {
   document.getElementById('predict-route-label').textContent = corridor.routeLabel;
   syncStationBoard();
   renderScenario(activeScenario);
+  renderIndiaMapAndList();
 }
 
 trainSelect.addEventListener('change', () => {
   refreshTrainData(trainSelect.value);
+});
+
+trainSearch?.addEventListener('input', () => {
+  searchQuery = trainSearch.value;
+  renderIndiaMapAndList();
 });
 
 btnToggleProxy.addEventListener('click', () => {
@@ -211,6 +370,8 @@ document.querySelectorAll('[data-scenario]').forEach((tab) => {
 });
 
 refreshTrainData(activeTrain);
+// Keep IST clock & live train map positions smoothly updated every second
+setInterval(renderIndiaMapAndList, 1000);
 
 // --- Section 3: Custom Alerts Preview + Web Audio Chime ---
 const ALERT_MESSAGES = {
@@ -261,7 +422,7 @@ document.getElementById('btn-test-chime').addEventListener('click', () => {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return;
   const ctx = new AudioCtx();
-  const notes = [523.25, 659.25, 783.99]; // soft station-announcement triad
+  const notes = [523.25, 659.25, 783.99];
   notes.forEach((freq, i) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();

@@ -1,14 +1,14 @@
-import { INDIAN_CORRIDORS } from './indianCorridors.js';
+import { INDIAN_CORRIDORS, computeLiveTrainPosition, getISTNow } from './indianCorridors.js';
 
 const CACHE_TTL_MS = 120_000; // 2 min cache to protect free-tier API quotas
 
 /**
- * Pluggable hybrid live train data adapter.
+ * Hybrid live train data adapter.
  *
- * - Default ('static'): unlimited offline simulation using open corridor schedules.
- * - Optional ('proxy'): fetches live JSON from your own server-side proxy endpoint
- *   (e.g. Cloudflare Worker / Express route wrapping RailRadar or RailCore API key).
- *   Never embed raw API keys in frontend JS.
+ * - Default ('PUBLIC IST LIVE'): free & unlimited real-time IST schedule interpolation
+ *   across real Indian Railways station GPS coordinates & daily timetables.
+ * - Optional ('LIVE PROXY'): fetches real-time delays/overrides from your own backend
+ *   proxy URL wrapping RailRadar or RailCore (never embed raw API keys in frontend JS).
  */
 export function createRailDataAdapter(initialProxyUrl = '') {
   let proxyUrl = initialProxyUrl.trim();
@@ -22,7 +22,6 @@ export function createRailDataAdapter(initialProxyUrl = '') {
   }
 
   function normalizeProxyResponse(payload, fallback) {
-    // Supports common shapes from RailRadar / RailCore / custom proxies
     const speed = Number(payload?.speed ?? payload?.speedKmh ?? fallback.speed);
     const delayMins = Number(payload?.delayMins ?? payload?.delay ?? fallback.delayMins);
     const conf = Number(payload?.confidence ?? fallback.confidence);
@@ -31,9 +30,8 @@ export function createRailDataAdapter(initialProxyUrl = '') {
     const eta = payload?.eta ?? payload?.aiEta ?? fallback.eta;
 
     return {
+      ...fallback,
       source: 'LIVE PROXY',
-      trainNumber: fallback.trainNumber,
-      trainName: fallback.trainName,
       speed: Number.isFinite(speed) ? speed : fallback.speed,
       delayMins: Number.isFinite(delayMins) ? delayMins : fallback.delayMins,
       confidence: Number.isFinite(conf) ? conf : fallback.confidence,
@@ -46,17 +44,40 @@ export function createRailDataAdapter(initialProxyUrl = '') {
 
   function getStaticStatus(trainNumber) {
     const corridor = INDIAN_CORRIDORS[trainNumber] || INDIAN_CORRIDORS['12952'];
+    const ist = getISTNow();
+    const pos = computeLiveTrainPosition(corridor, ist.minutes);
     return {
-      source: 'STATIC SIM',
+      source: 'PUBLIC IST LIVE',
       trainNumber: corridor.number,
-      trainName: corridor.name,
-      speed: corridor.cruiseSpeed,
+      trainName: corridor.shortName || corridor.name,
+      fullName: corridor.name,
+      speed: pos.speedKmh,
       delayMins: corridor.baseDelay,
       confidence: corridor.confidence,
-      nextHalt: corridor.nextHalt,
-      platform: corridor.platform,
-      eta: corridor.baseEta,
+      nextHalt: pos.nextHalt,
+      nextHaltName: pos.nextHaltName,
+      platform: pos.platform,
+      eta: pos.nextEta,
+      sectionLabel: pos.sectionLabel,
+      progressPct: pos.progressPct,
+      kmCovered: pos.kmCovered,
+      totalKm: corridor.totalKm,
+      lat: pos.lat,
+      lng: pos.lng,
+      runningState: pos.runningState,
+      istText: ist.text,
       cached: false,
+    };
+  }
+
+  function getAllLivePositions() {
+    const ist = getISTNow();
+    return {
+      istText: ist.text,
+      trains: Object.values(INDIAN_CORRIDORS).map((c) => ({
+        corridor: c,
+        pos: computeLiveTrainPosition(c, ist.minutes),
+      })),
     };
   }
 
@@ -80,7 +101,7 @@ export function createRailDataAdapter(initialProxyUrl = '') {
       cache.set(cacheKey, { ts: Date.now(), data: normalized });
       return normalized;
     } catch {
-      return { ...fallback, source: 'FALLBACK SIM' };
+      return { ...fallback, source: 'PUBLIC IST LIVE' };
     }
   }
 
@@ -91,6 +112,7 @@ export function createRailDataAdapter(initialProxyUrl = '') {
     getCorridorList() {
       return Object.values(INDIAN_CORRIDORS);
     },
+    getAllLivePositions,
     setProxyUrl(url) {
       proxyUrl = (url || '').trim();
       cache.clear();

@@ -29,17 +29,17 @@
     </a>
 
     <nav class="nav-links" aria-label="Primary">
+      <a href="#tracker">Live Map</a>
       <a href="#predict">Predict</a>
       <a href="#alerts">Alerts</a>
       <a href="#connections">Connections</a>
-      <a href="#architecture">3D Engine</a>
     </nav>
 
     <div class="topbar-actions">
       <button class="btn-ghost" id="btn-toggle-arcs" type="button" aria-pressed="true">
         Network Arcs
       </button>
-      <a href="#waitlist" class="btn-primary" id="btn-early-access">Get Early Access</a>
+      <a href="#tracker" class="btn-primary" id="btn-early-access">Track Live Trains</a>
     </div>
   </header>
 
@@ -51,16 +51,16 @@
           <p class="eyebrow">Beyond "Where is my train?" → <span>When</span> it arrives.</p>
           <h1>Predictive train intelligence, rendered live in 3D.</h1>
           <p class="hero-lead">
-            An AI agent built for frequent Indian rail commuters. It forecasts real arrival times from historical corridor data, guards tight connections, sends custom wake-up alerts, and visualizes your train live on a Three.js corridor.
+            Track 10 real Indian Railways corridors live using free public timetable data &amp; real-time IST interpolation—plus predictive arrival windows, custom alerts, and an interactive Three.js 3D view.
           </p>
 
           <div class="hero-ctas">
-            <button class="btn-primary btn-lg" id="btn-focus-train" type="button">
-              Inspect 3D Live Train
-            </button>
-            <a href="#predict" class="btn-outline btn-lg" id="btn-see-intelligence">
-              See Predictive Skill
+            <a href="#tracker" class="btn-primary btn-lg" id="btn-focus-map">
+              Open Live India Map
             </a>
+            <button class="btn-outline btn-lg" id="btn-focus-train" type="button">
+              Inspect 3D Train
+            </button>
           </div>
         </div>
 
@@ -68,11 +68,18 @@
         <aside class="telemetry-card" id="telemetry-card" aria-label="Live Train Telemetry">
           <div class="telemetry-head">
             <div class="train-head-left">
-              <span class="mono-label">LIVE CONSIST · <button type="button" class="source-link" id="btn-toggle-proxy" title="Configure live API proxy"><span id="data-source-badge">STATIC SIM</span></button></span>
+              <span class="mono-label">LIVE · <button type="button" class="source-link" id="btn-toggle-proxy" title="Configure optional live delay API proxy"><span id="data-source-badge">PUBLIC IST LIVE</span></button></span>
               <select id="train-select" class="train-select" aria-label="Select train corridor">
-                <option value="12952">12952 · Rajdhani Exp</option>
+                <option value="12952">12952 · Mumbai Rajdhani</option>
                 <option value="22436">22436 · Vande Bharat</option>
+                <option value="12302">12302 · Howrah Rajdhani</option>
                 <option value="12627">12627 · Karnataka Exp</option>
+                <option value="12002">12002 · Bhopal Shatabdi</option>
+                <option value="12958">12958 · Swarna Rajdhani</option>
+                <option value="12840">12840 · Howrah Mail</option>
+                <option value="12724">12724 · Telangana Exp</option>
+                <option value="12951">12951 · NDLS Rajdhani</option>
+                <option value="12497">12497 · Shane Punjab</option>
               </select>
             </div>
             <span class="status-chip" id="signal-chip">
