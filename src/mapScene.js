@@ -33,43 +33,100 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.18;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x070a10);
-  scene.fog = new THREE.FogExp2(0x070a10, 0.0042);
+  scene.fog = new THREE.FogExp2(0x0b101b, 0.0034);
 
-  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.5, 500);
-  camera.position.set(0, 68, 76);
+  const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 650);
+  camera.position.set(0, 62, 74);
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.06;
-  controls.maxPolarAngle = Math.PI * 0.46;
-  controls.minDistance = 14;
-  controls.maxDistance = 175;
+  controls.dampingFactor = 0.055;
+  controls.maxPolarAngle = Math.PI * 0.465;
+  controls.minDistance = 10;
+  controls.maxDistance = 180;
   controls.target.set(0, 0, 0);
 
-  // Lighting
-  scene.add(new THREE.HemisphereLight(0x7ca2d6, 0x141922, 1.05));
-  const dirLight = new THREE.DirectionalLight(0xffdfb8, 1.7);
-  dirLight.position.set(55, 85, 45);
-  scene.add(dirLight);
+  // Atmospheric Dusk Sky Dome
+  const skyGeo = new THREE.SphereGeometry(320, 32, 20);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x050811) },
+      midColor: { value: new THREE.Color(0x111c2e) },
+      horizonColor: { value: new THREE.Color(0x2a2733) },
+    },
+    vertexShader: `
+      varying vec3 vWorldPos;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 topColor;
+      uniform vec3 midColor;
+      uniform vec3 horizonColor;
+      varying vec3 vWorldPos;
+      void main() {
+        float h = normalize(vWorldPos).y;
+        vec3 col = mix(horizonColor, midColor, smoothstep(-0.05, 0.22, h));
+        col = mix(col, topColor, smoothstep(0.18, 0.8, h));
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+  scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-  // Ground Map Base
+  // Subtle Starfield
+  const starCount = 700;
+  const starPos = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(Math.random() * 0.8 + 0.16);
+    const r = 240 + Math.random() * 35;
+    starPos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+    starPos[i * 3 + 1] = r * Math.cos(ph);
+    starPos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xdbeafe, size: 0.7, transparent: true, opacity: 0.65 })));
+
+  // Lighting
+  scene.add(new THREE.HemisphereLight(0x6c8ec4, 0x161b24, 0.95));
+  const sunLight = new THREE.DirectionalLight(0xffcf96, 1.9);
+  sunLight.position.set(70, 95, 55);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(2048, 2048);
+  const sBound = 95;
+  sunLight.shadow.camera.left = -sBound;
+  sunLight.shadow.camera.right = sBound;
+  sunLight.shadow.camera.top = sBound;
+  sunLight.shadow.camera.bottom = -sBound;
+  sunLight.shadow.bias = -0.0005;
+  scene.add(sunLight);
+
+  const rimLight = new THREE.DirectionalLight(0x7aa2d4, 0.75);
+  rimLight.position.set(-75, 35, -60);
+  scene.add(rimLight);
+
+  // Ground Terrain
   const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(210, 64),
-    new THREE.MeshStandardMaterial({ color: 0x0d121b, roughness: 0.95, metalness: 0.05 })
+    new THREE.CircleGeometry(280, 72),
+    new THREE.MeshStandardMaterial({ color: 0x0b1017, roughness: 0.96, metalness: 0.04 })
   );
   ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.15;
+  ground.position.y = -0.18;
+  ground.receiveShadow = true;
   scene.add(ground);
-
-  // Subtle radial city grid rings centered on New Delhi
-  const grid = new THREE.PolarGridHelper(135, 16, 8, 64, 0x1f2a3a, 0x141c28);
-  grid.position.y = -0.08;
-  scene.add(grid);
 
   const cityCfg = STATES_AND_CITIES['Delhi'].cities['New Delhi (NCR)'];
   const { center, zoomScale, stations, waterway, tracks } = cityCfg;
@@ -78,128 +135,275 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
   const stationPositions = {};
   Object.values(stations).forEach((st) => {
     const { x, z } = projectGeo(st.lat, st.lng, center, zoomScale);
-    stationPositions[st.code] = new THREE.Vector3(x, 0.25, z);
+    stationPositions[st.code] = new THREE.Vector3(x, 0.35, z);
   });
 
-  // Stylized urban blocks around Delhi NCR hubs
-  const blockMat = new THREE.MeshStandardMaterial({ color: 0x151d29, roughness: 0.85, metalness: 0.1 });
+  // Delhi Landmarks: Green Parks (Ridge, Lodhi Garden, Yamuna Floodplain)
+  const parkMat = new THREE.MeshStandardMaterial({ color: 0x10231b, roughness: 0.98 });
+  [
+    { lat: 28.618, lng: 77.175, r: 9.5 },  // Central Ridge Forest
+    { lat: 28.593, lng: 77.219, r: 4.5 },  // Lodhi / Central Vista Greens
+    { lat: 28.645, lng: 77.265, r: 6.0 },  // Yamuna Bank Greens
+  ].forEach((pk) => {
+    const p = projectGeo(pk.lat, pk.lng, center, zoomScale);
+    const mesh = new THREE.Mesh(new THREE.CircleGeometry(pk.r, 24), parkMat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(p.x, -0.12, p.z);
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  });
+
+  // Connaught Place (CP) Iconic Circular Ring near NDLS
+  const cpGeo = projectGeo(28.6315, 77.2167, center, zoomScale);
+  const cpRing = new THREE.Mesh(
+    new THREE.RingGeometry(2.1, 2.8, 36),
+    new THREE.MeshStandardMaterial({ color: 0xd6cfc2, emissive: 0xf59e0b, emissiveIntensity: 0.12, side: THREE.DoubleSide })
+  );
+  cpRing.rotation.x = -Math.PI / 2;
+  cpRing.position.set(cpGeo.x, -0.06, cpGeo.z);
+  scene.add(cpRing);
+
+  // Ring Road & Arterial Avenues with subtle warm street-light glow
+  const roadMat = new THREE.MeshStandardMaterial({ color: 0x1b222e, roughness: 0.9 });
+  const ringRoadPts = [
+    [28.69, 77.20], [28.67, 77.25], [28.60, 77.26],
+    [28.56, 77.21], [28.58, 77.15], [28.64, 77.14], [28.69, 77.20],
+  ].map(([lat, lng]) => {
+    const p = projectGeo(lat, lng, center, zoomScale);
+    return new THREE.Vector3(p.x, -0.08, p.z);
+  });
+  const ringRoad = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ringRoadPts, true), 72, 0.42, 6, true), roadMat);
+  ringRoad.scale.y = 0.2;
+  scene.add(ringRoad);
+
+  // Realistic Urban Skyline Clusters (with occasional lit windows)
+  const blockMat = new THREE.MeshStandardMaterial({ color: 0x161e2b, roughness: 0.85, metalness: 0.1 });
+  const litBlockMat = new THREE.MeshStandardMaterial({
+    color: 0x1c2536,
+    emissive: 0xf6ad55,
+    emissiveIntensity: 0.22,
+    roughness: 0.6,
+  });
   const cityBlocks = new THREE.Group();
   Object.values(stationPositions).forEach((sp) => {
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 18; i++) {
       const ang = Math.random() * Math.PI * 2;
-      const dist = 2.6 + Math.random() * 7.5;
-      const w = 0.8 + Math.random() * 2.0;
-      const h = 0.6 + Math.random() * 3.8;
-      const d = 0.8 + Math.random() * 2.0;
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), blockMat);
-      b.position.set(sp.x + Math.cos(ang) * dist, h * 0.5 - 0.1, sp.z + Math.sin(ang) * dist);
+      const dist = 3.2 + Math.random() * 9.5;
+      const w = 0.7 + Math.random() * 2.1;
+      const h = 0.7 + Math.random() * 4.4;
+      const d = 0.7 + Math.random() * 2.1;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), i % 5 === 0 ? litBlockMat : blockMat);
+      b.position.set(sp.x + Math.cos(ang) * dist, h * 0.5 - 0.15, sp.z + Math.sin(ang) * dist);
+      b.castShadow = true;
+      b.receiveShadow = true;
       cityBlocks.add(b);
     }
   });
   scene.add(cityBlocks);
 
-  // Yamuna River Ribbon
+  // Reflective Yamuna River
   const riverPts = waterway.map(([lat, lng]) => {
     const { x, z } = projectGeo(lat, lng, center, zoomScale);
-    return new THREE.Vector3(x, -0.04, z);
+    return new THREE.Vector3(x, -0.09, z);
   });
   const riverCurve = new THREE.CatmullRomCurve3(riverPts);
   const riverMesh = new THREE.Mesh(
-    new THREE.TubeGeometry(riverCurve, 48, 1.35, 6, false),
-    new THREE.MeshStandardMaterial({ color: 0x12324d, roughness: 0.25, metalness: 0.35 })
+    new THREE.TubeGeometry(riverCurve, 56, 1.75, 8, false),
+    new THREE.MeshStandardMaterial({ color: 0x0f314d, roughness: 0.14, metalness: 0.65 })
   );
-  riverMesh.scale.y = 0.12;
+  riverMesh.scale.y = 0.08;
+  riverMesh.receiveShadow = true;
   scene.add(riverMesh);
 
-  // Real Delhi Railway Track Corridors
-  const trackBedMat = new THREE.MeshStandardMaterial({ color: 0x262f3d, roughness: 0.85 });
-  const trackGlowMat = new THREE.MeshBasicMaterial({ color: 0x4b5c74 });
+  // Yamuna Rail Bridges (Old Yamuna Bridge / Nizamuddin Bridge)
+  const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.7 });
+  [
+    [28.662, 77.253], // Loha Pul (DLI -> ANVT)
+    [28.600, 77.265], // Nizamuddin Yamuna Bridge
+  ].forEach(([lat, lng]) => {
+    const p = projectGeo(lat, lng, center, zoomScale);
+    const truss = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.1, 1.4), bridgeMat);
+    truss.position.set(p.x, 0.55, p.z);
+    truss.rotation.y = 0.18;
+    truss.castShadow = true;
+    scene.add(truss);
+  });
+
+  // Realistic Railway Corridors (Ballast + Steel Rails + Instanced Sleepers + Catenary Masts)
+  const ballastMat = new THREE.MeshStandardMaterial({ color: 0x1d222b, roughness: 0.96 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x9fb0c7, roughness: 0.25, metalness: 0.88 });
+  const mastMat = new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.5, metalness: 0.7 });
+  const sleeperGeo = new THREE.BoxGeometry(0.95, 0.06, 0.16);
+  const sleeperMat = new THREE.MeshStandardMaterial({ color: 0x3b424f, roughness: 0.9 });
+
+  const dummy = new THREE.Object3D();
+  const tmpV = new THREE.Vector3();
+  const tmpTanV = new THREE.Vector3();
+  const tmpLookV = new THREE.Vector3();
 
   tracks.forEach((codes) => {
     const pts = codes.map((c) => stationPositions[c]).filter(Boolean);
     if (pts.length < 2) return;
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.25);
-    const bed = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.38, 6, false), trackBedMat);
-    bed.scale.y = 0.35;
-    const rail = new THREE.Mesh(new THREE.TubeGeometry(curve, 64, 0.11, 5, false), trackGlowMat);
+
+    const bed = new THREE.Mesh(new THREE.TubeGeometry(curve, 72, 0.52, 6, false), ballastMat);
+    bed.scale.y = 0.25;
+    bed.receiveShadow = true;
+    scene.add(bed);
+
+    const rail = new THREE.Mesh(new THREE.TubeGeometry(curve, 72, 0.12, 6, false), railMat);
     rail.position.y = 0.12;
-    scene.add(bed, rail);
+    scene.add(rail);
+
+    // Instanced concrete sleepers along corridor
+    const count = 90;
+    const inst = new THREE.InstancedMesh(sleeperGeo, sleeperMat, count);
+    for (let i = 0; i < count; i++) {
+      const u = i / (count - 1);
+      curve.getPointAt(u, tmpV);
+      curve.getTangentAt(u, tmpTanV);
+      dummy.position.set(tmpV.x, 0.08, tmpV.z);
+      tmpLookV.copy(dummy.position).add(tmpTanV);
+      dummy.lookAt(tmpLookV);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    scene.add(inst);
+
+    // Sparse OHE Catenary Masts
+    for (let u = 0.1; u <= 0.9; u += 0.2) {
+      curve.getPointAt(u, tmpV);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.85, 6), mastMat);
+      pole.position.set(tmpV.x, 0.92, tmpV.z);
+      scene.add(pole);
+    }
   });
 
-  // Station Beacons + Code Labels
+  // Realistic Station Canopies + Platform Lights + Code Labels
+  const canopyMat = new THREE.MeshStandardMaterial({ color: 0x242e3d, roughness: 0.4, metalness: 0.65 });
+  const platMat = new THREE.MeshStandardMaterial({ color: 0x333c4a, roughness: 0.85 });
+  const stripMat = new THREE.MeshBasicMaterial({ color: 0xffd084 });
+
   Object.values(stations).forEach((st) => {
     const pos = stationPositions[st.code];
     const isHub = st.code === 'NDLS' || st.code === 'NZM' || st.code === 'DLI' || st.code === 'ANVT';
-    const pin = new THREE.Mesh(
-      new THREE.CylinderGeometry(isHub ? 0.65 : 0.42, isHub ? 0.65 : 0.42, 0.5, 16),
-      new THREE.MeshStandardMaterial({
-        color: isHub ? 0xf59e0b : 0x64748b,
-        emissive: isHub ? 0xf59e0b : 0x334155,
-        emissiveIntensity: isHub ? 0.55 : 0.25,
-      })
-    );
-    pin.position.set(pos.x, 0.25, pos.z);
-    scene.add(pin);
+
+    if (isHub) {
+      const shed = new THREE.Group();
+      shed.position.set(pos.x, 0, pos.z);
+      const plat = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.3, 1.6), platMat);
+      plat.position.y = 0.15;
+      plat.receiveShadow = true;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 1.9), canopyMat);
+      roof.position.y = 1.45;
+      roof.castShadow = true;
+      const lightBar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.05, 0.16), stripMat);
+      lightBar.position.y = 1.36;
+      shed.add(plat, roof, lightBar);
+      scene.add(shed);
+    } else {
+      const pin = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.42, 0.42, 0.45, 16),
+        new THREE.MeshStandardMaterial({ color: 0x64748b, emissive: 0x334155, emissiveIntensity: 0.3 })
+      );
+      pin.position.set(pos.x, 0.22, pos.z);
+      scene.add(pin);
+    }
 
     const lbl = createLabelSprite(st.code, isHub ? '#f59e0b' : 'rgba(244,241,234,0.35)', isHub ? 0.95 : 0.78);
-    lbl.position.set(pos.x, 2.35, pos.z);
+    lbl.position.set(pos.x, 2.75, pos.z);
     scene.add(lbl);
   });
 
-  // Build Live 3D Trains
+  // Build Realistic Articulated 4-Unit Express Trains
   const trainActors = [];
   const pickTargets = [];
+
+  const winMat = new THREE.MeshStandardMaterial({
+    color: 0xffe0a3,
+    emissive: 0xffb84d,
+    emissiveIntensity: 1.6,
+    roughness: 0.15,
+  });
+  const darkBandMat = new THREE.MeshStandardMaterial({ color: 0x0d131d, roughness: 0.25, metalness: 0.6 });
+  const roofPodMat = new THREE.MeshStandardMaterial({ color: 0x2d3748, roughness: 0.55 });
+  const beamMat = new THREE.MeshBasicMaterial({
+    color: 0xffe8ba,
+    transparent: true,
+    opacity: 0.16,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
 
   DELHI_TRAINS.forEach((train) => {
     const pts = train.path.map((c) => stationPositions[c]).filter(Boolean);
     const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.2);
 
     const group = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.28, metalness: 0.3 });
+    const stripeMat = new THREE.MeshStandardMaterial({
       color: train.color,
       emissive: train.color,
-      emissiveIntensity: 0.32,
+      emissiveIntensity: 0.45,
       roughness: 0.3,
-      metalness: 0.4,
     });
-    const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f1520, roughness: 0.4 });
 
-    // 3-unit articulated mini-express consist
-    const lead = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.85, 2.1), bodyMat);
-    lead.position.y = 0.62;
-    lead.userData.trainNumber = train.number;
+    const coachOffsets = [0, -2.05, -4.1, -6.15];
+    coachOffsets.forEach((zOff, cIdx) => {
+      const unit = new THREE.Group();
+      unit.position.z = zOff;
 
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.55), darkMat);
-    cab.position.set(0, 0.78, 0.86);
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.72, 1.85), shellMat);
+      body.position.y = 0.55;
+      body.castShadow = true;
+      body.userData.trainNumber = train.number;
 
-    const coach1 = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.8, 1.9), bodyMat);
-    coach1.position.set(0, 0.6, -2.25);
-    coach1.userData.trainNumber = train.number;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.87, 0.22, 1.78), darkBandMat);
+      band.position.y = 0.62;
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.89, 0.12, 1.5), winMat);
+      win.position.y = 0.62;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.1, 1.84), stripeMat);
+      stripe.position.y = 0.4;
+      const hvac = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.1, 0.65), roofPodMat);
+      hvac.position.y = 0.95;
 
-    const coach2 = coach1.clone();
-    coach2.position.z = -4.35;
-    coach2.userData.trainNumber = train.number;
+      unit.add(body, band, win, stripe, hvac);
 
-    const noseGlow = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 10, 10),
-      new THREE.MeshBasicMaterial({ color: 0xfff3c4 })
-    );
-    noseGlow.position.set(0, 0.55, 1.12);
+      if (cIdx === 0) {
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(0.43, 14, 12), shellMat);
+        nose.scale.set(0.96, 0.85, 1.45);
+        nose.position.set(0, 0.5, 0.92);
+        const windshield = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.35), darkBandMat);
+        windshield.position.set(0, 0.68, 1.05);
+        const headlamp = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), new THREE.MeshBasicMaterial({ color: 0xfff8dc }));
+        headlamp.position.set(0, 0.44, 1.5);
+
+        const beamGeo = new THREE.ConeGeometry(1.1, 5.2, 14, 1, true);
+        beamGeo.rotateX(-Math.PI * 0.5);
+        const beam = new THREE.Mesh(beamGeo, beamMat);
+        beam.position.set(0, 0.4, 4.1);
+
+        unit.add(nose, windshield, headlamp, beam);
+      }
+
+      group.add(unit);
+      pickTargets.push(body);
+    });
 
     const badge = createLabelSprite(train.number, `#${train.color.toString(16).padStart(6, '0')}`, 0.76);
-    badge.position.set(0, 2.45, -1.2);
+    badge.position.set(0, 2.35, -1.5);
 
     const pulseRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.1, 1.55, 24),
-      new THREE.MeshBasicMaterial({ color: train.color, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+      new THREE.RingGeometry(1.15, 1.6, 24),
+      new THREE.MeshBasicMaterial({ color: train.color, side: THREE.DoubleSide, transparent: true, opacity: 0.55 })
     );
     pulseRing.rotation.x = -Math.PI * 0.5;
-    pulseRing.position.set(0, 0.16, -1.2);
+    pulseRing.position.set(0, 0.16, -1.5);
 
-    group.add(lead, cab, coach1, coach2, noseGlow, badge, pulseRing);
+    group.add(badge, pulseRing);
     scene.add(group);
-
-    pickTargets.push(lead, coach1, coach2);
     trainActors.push({ train, curve, group, badge, pulseRing });
   });
 
@@ -237,7 +441,7 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
     const actor = trainActors.find((a) => a.train.number === trainNo);
     if (actor) {
       desiredTarget.copy(actor.group.position);
-      desiredCam.copy(actor.group.position).add(new THREE.Vector3(16, 22, 24));
+      desiredCam.copy(actor.group.position).add(new THREE.Vector3(14, 18, 20));
     }
     if (onSelectTrain) onSelectTrain(trainNo);
   }
@@ -246,7 +450,7 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
     selectedTrainNo = null;
     followMode = false;
     desiredTarget.set(0, 0, 0);
-    desiredCam.set(0, 68, 76);
+    desiredCam.set(0, 62, 74);
   }
 
   controls.addEventListener('start', () => {
@@ -282,7 +486,7 @@ export function initCityRailMap(canvas, { onSelectTrain, onTick } = {}) {
       const actor = trainActors.find((a) => a.train.number === selectedTrainNo);
       if (actor) {
         controls.target.lerp(actor.group.position, 0.08);
-        desiredCam.copy(actor.group.position).add(new THREE.Vector3(15, 20, 22));
+        desiredCam.copy(actor.group.position).add(new THREE.Vector3(13, 17, 19));
         camera.position.lerp(desiredCam, 0.05);
       }
     } else if (!selectedTrainNo && camera.position.distanceTo(desiredCam) > 0.5 && followMode) {
